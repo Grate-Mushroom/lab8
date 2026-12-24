@@ -1,4 +1,4 @@
-﻿from typing import Any, Optional
+﻿from typing import Any, List, Optional
 
 from pydantic import BaseModel, EmailStr, Field
 
@@ -16,3 +16,18 @@ class UserCreate(BaseModel):
     email: EmailStr
     password: str = Field(..., min_length=8, max_length=16)
     phone: Optional[str] = "Unknown"
+
+
+class ValidationErrorDetail(BaseModel):
+    field: str
+    message: str
+    code: str
+
+
+class ProblemDetails(BaseModel):
+    type: str = "https://example.com/problems/validation-error"
+    title: str = "Validation Error"
+    status: int = 422
+    detail: str = "The request body failed validation."
+    instance: str
+    errors: Optional[List[ValidationErrorDetail]] = None
