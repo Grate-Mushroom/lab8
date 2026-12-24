@@ -8,6 +8,7 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "email-validator>=2.4.0",
     "fastapi>=0.168.4",
     "loguru>=0.8.0",
     "pydantic>=2.14.4",
@@ -21,3 +22,9 @@ lab8 = "lab8:main"
 [build-system]
 requires = ["uv_build>=0.13.9,<0.14.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+]
