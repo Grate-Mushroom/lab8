@@ -25,7 +25,7 @@ SENSITIVE_BODY_FIELDS = {
 
 
 def mask_sensitive_data(data: Any, mask: str = "***") -> Any:
-    """аскирует чувствительные поля в словаре и вложенных списках."""
+
     if isinstance(data, dict):
         result = {}
         for key, value in data.items():
@@ -42,7 +42,6 @@ def mask_sensitive_data(data: Any, mask: str = "***") -> Any:
 
 
 def mask_headers(headers: dict[str, str]) -> dict[str, str]:
-    """аскирует значения чувствительных заголовков."""
     return {
         key: "***" if key.lower() in SENSITIVE_HEADERS else value
         for key, value in headers.items()
@@ -61,7 +60,7 @@ def setup_logging() -> None:
 
     logger.add(
         settings.log_file,
-        rotation="1 day",
+        rotation=["1 day", "10 MB"],
         retention="7 days",
         compression="gz",
         serialize=True,
@@ -71,7 +70,7 @@ def setup_logging() -> None:
 
 
 async def get_request_body(request: Request, max_bytes: int = 2048) -> str:
-    """итает тело запроса и ограничивает его размер в логе."""
+
     try:
         body = await request.body()
         if len(body) > max_bytes:
@@ -88,7 +87,7 @@ async def log_error(
     status_code: int,
     request_id: str | None = None,
 ) -> None:
-    """аписывает ошибку и безопасно собранный контекст запроса."""
+
     request_id = (
         request_id
         or getattr(request.state, "request_id", None)
@@ -105,7 +104,6 @@ async def log_error(
         query_params = dict(request.query_params)
         path_params = dict(request.path_params)
 
-        # начения cookies не пишем в лог.
         cookies = {key: "***" for key in request.cookies}
 
         body = None
