@@ -1,6 +1,6 @@
 ﻿from typing import Any, List, Optional
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
 class ErrorResponse(BaseModel):
@@ -16,6 +16,15 @@ class UserCreate(BaseModel):
     email: EmailStr
     password: str = Field(..., min_length=8, max_length=16)
     phone: Optional[str] = "Unknown"
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: str) -> str:
+        if not any(char.isdigit() for char in value):
+            raise ValueError("ароль должен содержать хотя бы одну цифру")
+        if not any(not char.isalnum() and not char.isspace() for char in value):
+            raise ValueError("ароль должен содержать специальный символ")
+        return value
 
 
 class ValidationErrorDetail(BaseModel):
