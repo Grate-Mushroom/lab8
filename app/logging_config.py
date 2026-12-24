@@ -1,0 +1,151 @@
+﻿import json
+import sys
+import uuid
+from typing import Any
+
+from fastapi import Request
+from loguru import logger
+
+from app.config import settings
+
+
+SENSITIVE_HEADERS = {
+    "authorization",
+    "cookie",
+    "set-cookie",
+    "x-api-key",
+}
+
+SENSITIVE_BODY_FIELDS = {
+    "password",
+    "token",
+    "refresh_token",
+    "secret",
+}
+
+
+def mask_sensitive_data(data: Any, mask: str = "***") -> Any:
+    """аскирует чувствительные поля в словаре и вложенных списках."""
+    if isinstance(data, dict):
+        result = {}
+        for key, value in data.items():
+            if key.lower() in SENSITIVE_BODY_FIELDS:
+                result[key] = mask
+            else:
+                result[key] = mask_sensitive_data(value, mask)
+        return result
+
+    if isinstance(data, list):
+        return [mask_sensitive_data(item, mask) for item in data]
+
+    return data
+
+
+def mask_headers(headers: dict[str, str]) -> dict[str, str]:
+    """аскирует значения чувствительных заголовков."""
+    return {
+        key: "***" if key.lower() in SENSITIVE_HEADERS else value
+        for key, value in headers.items()
+    }
+
+
+def setup_logging() -> None:
+    logger.remove()
+
+    logger.add(
+        sys.stdout,
+        format="{time:YYYY-MM-DD HH:mm:ss.SSS} | {level: <8} | {name} | {message}",
+        level=settings.log_level,
+        colorize=True,
+    )
+
+    logger.add(
+        settings.log_file,
+        rotation="1 day",
+        retention="7 days",
+        compression="gz",
+        serialize=True,
+        level="ERROR",
+        enqueue=True,
+    )
+
+
+async def get_request_body(request: Request, max_bytes: int = 2048) -> str:
+    """итает тело запроса и ограничивает его размер в логе."""
+    try:
+        body = await request.body()
+        if len(body) > max_bytes:
+            shortened = body[:max_bytes].decode("utf-8", errors="replace")
+            return f"[TRUNCATED] {shortened}"
+        return body.decode("utf-8", errors="replace")
+    except Exception:
+        return "[UNABLE TO READ BODY]"
+
+
+async def log_error(
+    request: Request,
+    exc: Exception,
+    status_code: int,
+    request_id: str | None = None,
+) -> None:
+    """аписывает ошибку и безопасно собранный контекст запроса."""
+    request_id = (
+        request_id
+        or getattr(request.state, "request_id", None)
+        or request.headers.get("X-Request-ID")
+        or str(uuid.uuid4())
+    )
+
+    try:
+        method = request.method
+        url = str(request.url)
+        client_host = request.client.host if request.client else None
+        client_port = request.client.port if request.client else None
+        headers = mask_headers(dict(request.headers))
+        query_params = dict(request.query_params)
+        path_params = dict(request.path_params)
+
+        # начения cookies не пишем в лог.
+        cookies = {key: "***" for key in request.cookies}
+
+        body = None
+        if method in {"POST", "PUT", "PATCH"}:
+            body = await get_request_body(request)
+
+            if body and not body.startswith("[TRUNCATED]"):
+                try:
+                    parsed_body = json.loads(body)
+                    body = json.dumps(
+                        mask_sensitive_data(parsed_body),
+                        ensure_ascii=False,
+                    )
+                except (json.JSONDecodeError, TypeError):
+                    pass
+
+        content_type = request.headers.get("content-type")
+
+    except Exception as context_error:
+        logger.error(f"Failed to extract request context: {context_error}")
+        method = url = client_host = client_port = None
+        headers = query_params = path_params = cookies = None
+        body = content_type = None
+
+    logger.bind(
+        request_id=request_id,
+        method=method,
+        path=url,
+        client_host=client_host,
+        client_port=client_port,
+        query_params=query_params,
+        path_params=path_params,
+        headers=headers,
+        cookies=cookies,
+        body=body,
+        content_type=content_type,
+        status_code=status_code,
+        error_type=type(exc).__name__,
+        error_message=str(exc),
+    ).opt(exception=exc).error("Request error")
+
+
+setup_logging()
